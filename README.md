@@ -15,26 +15,6 @@ docker compose up --build
 
 The API will be available at `http://localhost:4000`.
 
-## Troubleshooting Docker/Prisma builds
-If your Docker logs still show a step like `RUN npx prisma generate`, you are building an older checkout. The current repo uses the local pinned Prisma binary from `./node_modules/.bin/prisma` and installs OpenSSL in the image.
-
-To fully refresh onto the fixed setup:
-```bash
-git pull
-docker compose down -v
-docker builder prune -af
-docker compose build --no-cache
-docker compose up
-```
-
-If you prefer the legacy Compose command on Windows, the equivalent is:
-```bash
-docker-compose down -v
-docker builder prune -af
-docker-compose build --no-cache
-docker-compose up
-```
-
 ### Seeded bootstrap credentials
 - Tenant slug: `platform`
 - Email: `admin@authority.local`
