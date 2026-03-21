@@ -1,12 +1,9 @@
 FROM node:20-bookworm-slim AS base
 WORKDIR /app
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends openssl ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
-COPY package.json package-lock.json* prisma.config.ts ./
-RUN npm install --include=dev
+COPY package.json package-lock.json* ./
+RUN npm install
 COPY prisma ./prisma
-RUN ./node_modules/.bin/prisma generate
+RUN npx prisma generate
 COPY . .
 EXPOSE 4000
 CMD ["node", "src/index.js"]
