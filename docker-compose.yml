@@ -49,7 +49,7 @@ services:
       BOOTSTRAP_ADMIN_PASSWORD: ChangeMeNow123!
       BOOTSTRAP_TENANT_SLUG: platform
       LOG_LEVEL: info
-    command: sh -c "./node_modules/.bin/prisma generate && ./node_modules/.bin/prisma migrate deploy"
+    command: sh -c "npm run prisma:generate && npm run prisma:migrate"
     depends_on:
       postgres:
         condition: service_healthy
@@ -60,7 +60,7 @@ services:
   seed:
     build: .
     environment: *authority_env
-    command: sh -c "./node_modules/.bin/prisma generate && node prisma/seed.js"
+    command: sh -c "npm run prisma:generate && npm run seed"
     depends_on:
       migrate:
         condition: service_completed_successfully
