@@ -1,0 +1,182 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum AuditActorType {
+  SYSTEM
+  USER
+  SERVICE
+}
+
+enum MembershipSource {
+  DIRECT
+  GROUP
+}
+
+model Tenant {
+  id          String        @id @default(cuid())
+  slug        String        @unique
+  name        String
+  description String?
+  isActive    Boolean       @default(true)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  users       User[]
+  groups      Group[]
+  roles       Role[]
+  permissions Permission[]
+  auditLogs   AuditLog[]
+}
+
+model User {
+  id               String            @id @default(cuid())
+  tenantId         String
+  email            String
+  passwordHash     String
+  displayName      String?
+  isActive         Boolean           @default(true)
+  lastLoginAt      DateTime?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  tenant           Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  groupMemberships UserGroup[]
+  roleAssignments  UserRole[]
+  refreshTokens    RefreshToken[]
+  auditLogs        AuditLog[]        @relation("UserAuditActor")
+
+  @@unique([tenantId, email])
+  @@index([tenantId])
+}
+
+model Group {
+  id          String      @id @default(cuid())
+  tenantId    String
+  slug        String
+  name        String
+  description String?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  tenant      Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  memberships UserGroup[]
+  roles       GroupRole[]
+
+  @@unique([tenantId, slug])
+  @@index([tenantId])
+}
+
+model Role {
+  id          String           @id @default(cuid())
+  tenantId    String
+  slug        String
+  name        String
+  description String?
+  isSystem    Boolean          @default(false)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  permissions RolePermission[]
+  users       UserRole[]
+  groups      GroupRole[]
+
+  @@unique([tenantId, slug])
+  @@index([tenantId])
+}
+
+model Permission {
+  id          String           @id @default(cuid())
+  tenantId    String
+  action      String
+  resource    String
+  description String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  roles       RolePermission[]
+
+  @@unique([tenantId, resource, action])
+  @@index([tenantId])
+}
+
+model UserGroup {
+  userId     String
+  groupId    String
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  group      Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@id([userId, groupId])
+  @@index([groupId])
+}
+
+model UserRole {
+  userId      String
+  roleId      String
+  source      MembershipSource @default(DIRECT)
+  createdAt   DateTime         @default(now())
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role        Role             @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId, source])
+  @@index([roleId])
+}
+
+model GroupRole {
+  groupId    String
+  roleId     String
+  createdAt  DateTime @default(now())
+  group      Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  role       Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([groupId, roleId])
+  @@index([roleId])
+}
+
+model RolePermission {
+  roleId        String
+  permissionId  String
+  createdAt     DateTime   @default(now())
+  role          Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission    Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@index([permissionId])
+}
+
+model RefreshToken {
+  id            String   @id @default(cuid())
+  userId        String
+  tokenHash     String   @unique
+  expiresAt     DateTime
+  revokedAt     DateTime?
+  replacedById  String?
+  userAgent     String?
+  ipAddress     String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model AuditLog {
+  id          String         @id @default(cuid())
+  tenantId    String?
+  actorUserId String?
+  actorType   AuditActorType
+  action      String
+  entityType  String
+  entityId    String?
+  metadata    Json?
+  createdAt   DateTime       @default(now())
+  tenant      Tenant?        @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  actorUser   User?          @relation("UserAuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([actorUserId])
+  @@index([action])
+}

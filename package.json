@@ -1,0 +1,37 @@
+{
+  "name": "authority",
+  "version": "1.0.0",
+  "description": "Production-grade authentication and authorization microservice using Express, Prisma, PostgreSQL, and Redis",
+  "main": "src/index.js",
+  "type": "module",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "prisma:generate": "./node_modules/.bin/prisma generate",
+    "prisma:migrate": "./node_modules/.bin/prisma migrate deploy",
+    "seed": "node prisma/seed.js",
+    "lint": "node --check src/index.js && node --check prisma/seed.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "@prisma/adapter-pg": "^7.5.0",
+    "@prisma/client": "^7.5.0",
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2",
+    "helmet": "^8.1.0",
+    "ioredis": "^5.6.1",
+    "jsonwebtoken": "^9.0.2",
+    "morgan": "^1.10.0",
+    "pg": "^8.13.3",
+    "prisma": "^7.5.0",
+    "zod": "^3.24.2"
+  },
+  "prisma": {
+    "seed": "node prisma/seed.js"
+  }
+}
