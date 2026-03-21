@@ -1,169 +1,66 @@
 import { z } from "zod";
-import { asyncHandler } from "../middleware/asyncHandler.js";
-import { writeAuditLog } from "../services/auditService.js";
-import { signAccessToken, issueRefreshToken, revokeAllRefreshTokensForUser, revokeRefreshToken, rotateRefreshToken } from "../services/tokenService.js";
-import { createUser, getAuthorizationContext, resolveTenantBySlug, verifyUserCredentials } from "../services/userService.js";
+import { createUser, verifyUser } from "../services/userStore.js";
+import { signAccessToken } from "../services/tokenService.js";
 
 const registerSchema = z.object({
-  tenantSlug: z.string().min(2),
   email: z.string().email(),
   password: z.string().min(12),
-  displayName: z.string().min(1).max(120).optional(),
-  groupSlugs: z.array(z.string().min(2)).default([]),
-  roleSlugs: z.array(z.string().min(2)).default([])
+  tenantId: z.string().min(1),
+  roles: z.array(z.string()).optional(),
+  permissions: z.array(z.string()).optional(),
+  groups: z.array(z.string()).optional()
 });
 
 const loginSchema = z.object({
-  tenantSlug: z.string().min(2),
   email: z.string().email(),
   password: z.string().min(12)
 });
 
-const refreshSchema = z.object({
-  refreshToken: z.string().min(20)
-});
+export async function register(req, res) {
+  const result = registerSchema.safeParse(req.body);
+  if (!result.success) {
+    return res.status(400).json({ error: "Invalid payload", details: result.error.flatten() });
+  }
 
-const revokeSchema = z.object({
-  refreshToken: z.string().min(20).optional(),
-  revokeAll: z.boolean().optional().default(false)
-});
+  try {
+    const user = await createUser(result.data);
+    const token = signAccessToken({
+      userId: user.id,
+      email: user.email,
+      tenantId: user.tenantId,
+      roles: user.roles,
+      permissions: user.permissions,
+      groups: user.groups
+    });
 
-function authResponse(context, tokenBundle) {
-  return {
-    user: {
-      id: context.userId,
-      email: context.email,
-      displayName: context.displayName,
-      tenantId: context.tenantId,
-      tenantSlug: context.tenantSlug,
-      roles: context.roles,
-      groups: context.groups,
-      permissions: context.permissions
-    },
-    accessToken: tokenBundle.accessToken,
-    refreshToken: tokenBundle.refreshToken,
-    refreshTokenExpiresAt: tokenBundle.refreshTokenExpiresAt
-  };
+    return res.status(201).json({ user, token });
+  } catch (error) {
+    if (error.code === "USER_EXISTS") {
+      return res.status(409).json({ error: "User already exists" });
+    }
+    return res.status(500).json({ error: "Registration failed" });
+  }
 }
 
-export const register = asyncHandler(async (req, res) => {
-  const payload = registerSchema.parse(req.body);
-  const tenant = await resolveTenantBySlug(payload.tenantSlug);
-  const user = await createUser({
-    tenantId: tenant.id,
-    email: payload.email,
-    password: payload.password,
-    displayName: payload.displayName,
-    groupSlugs: payload.groupSlugs,
-    roleSlugs: payload.roleSlugs
-  });
+export async function login(req, res) {
+  const result = loginSchema.safeParse(req.body);
+  if (!result.success) {
+    return res.status(400).json({ error: "Invalid payload", details: result.error.flatten() });
+  }
 
-  const context = await getAuthorizationContext(user.id);
-  const accessToken = signAccessToken(context);
-  const refreshBundle = await issueRefreshToken({
-    userId: user.id,
-    userAgent: req.get("user-agent"),
-    ipAddress: req.ip
-  });
-
-  await writeAuditLog({
-    tenantId: tenant.id,
-    actorUserId: user.id,
-    actorType: "USER",
-    action: "auth.register",
-    entityType: "user",
-    entityId: user.id,
-    metadata: { email: user.email }
-  });
-
-  return res.status(201).json(authResponse(context, { accessToken, ...refreshBundle }));
-});
-
-export const login = asyncHandler(async (req, res) => {
-  const payload = loginSchema.parse(req.body);
-  const user = await verifyUserCredentials(payload);
-
+  const user = await verifyUser(result.data);
   if (!user) {
     return res.status(401).json({ error: "Invalid credentials" });
   }
 
-  const context = await getAuthorizationContext(user.id);
-  const accessToken = signAccessToken(context);
-  const refreshBundle = await issueRefreshToken({
+  const token = signAccessToken({
     userId: user.id,
-    userAgent: req.get("user-agent"),
-    ipAddress: req.ip
+    email: user.email,
+    tenantId: user.tenantId,
+    roles: user.roles,
+    permissions: user.permissions,
+    groups: user.groups
   });
 
-  await writeAuditLog({
-    tenantId: context.tenantId,
-    actorUserId: user.id,
-    actorType: "USER",
-    action: "auth.login",
-    entityType: "user",
-    entityId: user.id,
-    metadata: { email: user.email }
-  });
-
-  return res.json(authResponse(context, { accessToken, ...refreshBundle }));
-});
-
-export const refresh = asyncHandler(async (req, res) => {
-  const payload = refreshSchema.parse(req.body);
-  const rotated = await rotateRefreshToken({
-    refreshToken: payload.refreshToken,
-    userAgent: req.get("user-agent"),
-    ipAddress: req.ip
-  });
-
-  const context = await getAuthorizationContext(rotated.userId);
-  const accessToken = signAccessToken(context);
-
-  await writeAuditLog({
-    tenantId: context.tenantId,
-    actorUserId: rotated.userId,
-    actorType: "USER",
-    action: "auth.refresh",
-    entityType: "refresh_token",
-    entityId: rotated.refreshTokenId
-  });
-
-  return res.json(authResponse(context, { accessToken, ...rotated }));
-});
-
-export const logout = asyncHandler(async (req, res) => {
-  const payload = revokeSchema.parse(req.body);
-
-  if (payload.revokeAll) {
-    const count = await revokeAllRefreshTokensForUser(req.user.userId);
-    await writeAuditLog({
-      tenantId: req.user.tenantId,
-      actorUserId: req.user.userId,
-      actorType: "USER",
-      action: "auth.logout_all",
-      entityType: "refresh_token",
-      metadata: { count }
-    });
-    return res.json({ revoked: count });
-  }
-
-  if (!payload.refreshToken) {
-    return res.status(400).json({ error: "refreshToken is required unless revokeAll is true" });
-  }
-
-  const revoked = await revokeRefreshToken(payload.refreshToken);
-  await writeAuditLog({
-    tenantId: req.user.tenantId,
-    actorUserId: req.user.userId,
-    actorType: "USER",
-    action: "auth.logout",
-    entityType: "refresh_token",
-    metadata: { revoked }
-  });
-
-  return res.json({ revoked });
-});
-
-export const me = asyncHandler(async (req, res) => {
-  return res.json({ user: req.user });
-});
+  return res.json({ user, token });
+}
