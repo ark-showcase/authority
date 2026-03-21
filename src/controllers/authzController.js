@@ -1,33 +1,31 @@
 import { z } from "zod";
-import { asyncHandler } from "../middleware/asyncHandler.js";
 
 const checkSchema = z.object({
-  tenantId: z.string().optional(),
-  tenantSlug: z.string().optional(),
-  roles: z.array(z.string()).default([]),
-  groups: z.array(z.string()).default([]),
-  permissions: z.array(z.string()).default([])
+  tenantId: z.string().min(1).optional(),
+  roles: z.array(z.string()).optional(),
+  permissions: z.array(z.string()).optional()
 });
 
-export const checkAccess = asyncHandler(async (req, res) => {
-  const { tenantId, tenantSlug, roles, groups, permissions } = checkSchema.parse(req.body);
+export function checkAccess(req, res) {
+  const result = checkSchema.safeParse(req.body);
+  if (!result.success) {
+    return res.status(400).json({ error: "Invalid payload", details: result.error.flatten() });
+  }
+
+  const { tenantId, roles = [], permissions = [] } = result.data;
   const user = req.user;
 
-  if ((tenantId && tenantId !== user.tenantId) || (tenantSlug && tenantSlug !== user.tenantSlug)) {
+  if (tenantId && tenantId !== user.tenantId) {
     return res.status(403).json({ allowed: false, reason: "Tenant mismatch" });
   }
 
-  if (roles.length && !roles.some((role) => user.roles.includes(role))) {
+  if (roles.length && !roles.some((role) => user.roles?.includes(role))) {
     return res.status(403).json({ allowed: false, reason: "Missing role" });
   }
 
-  if (groups.length && !groups.some((group) => user.groups.includes(group))) {
-    return res.status(403).json({ allowed: false, reason: "Missing group" });
-  }
-
-  if (permissions.length && !permissions.every((permission) => user.permissions.includes(permission))) {
+  if (permissions.length && !permissions.every((permission) => user.permissions?.includes(permission))) {
     return res.status(403).json({ allowed: false, reason: "Missing permission" });
   }
 
-  return res.json({ allowed: true, evaluatedAgainst: user });
-});
+  return res.json({ allowed: true });
+}
